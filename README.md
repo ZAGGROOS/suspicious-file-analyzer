@@ -1,48 +1,47 @@
-# 🛡️ Suspicious File Analyzer — محلل الملفات المشبوهة
+# Suspicious File Analyzer
 
 > **Suspicious File Analyzer** is a free, defensive Python static-analysis tool that inspects a suspicious file *without ever running it*: SHA-256/MD5 hashes, real file type vs. extension mismatch, double-extension tricks, Shannon entropy, and suspicious embedded strings — with a plain-language risk verdict. No dependencies.
 
 **Topics:** `malware-analysis` `static-analysis` `cybersecurity` `python` `infosec` `security-tools` `file-analysis`
 
-أداة **تحليل ساكن (Static Analysis)** دفاعية: تفحص أي ملف مريب **من دون تشغيله إطلاقاً**،
-وتطلع لك تقريراً بسيطاً يساعدك تقرر: أفتحه ولا أحذفه؟
+A defensive **static analysis** tool: it examines any suspicious file **without running it at all**, and gives you a simple report to help you decide: open it, or delete it?
 
-## ماذا تفحص؟
+## What does it check?
 
-| الفحص | ماذا يكشف |
+| Check | What it reveals |
 |---|---|
-| بصمات SHA-256 / MD5 | تطابق الملف مع ملفات معروفة — ابحث بالبصمة في VirusTotal |
-| النوع الحقيقي من التوقيع الداخلي | ملف اسمه `photo.jpg` وهو في الحقيقة برنامج EXE متنكر |
-| الامتداد المزدوج | خدعة `invoice.pdf.exe` الشهيرة |
-| العشوائية (Entropy) | محتوى مشفر/مضغوط بإحكام قد يخفي حمولة خبيثة |
-| كلمات مريبة | أوامر نظام وروابط وأدوات تحميل مخبأة داخل الملف |
+| SHA-256 / MD5 hashes | Match the file against known files — search the hash on VirusTotal |
+| Real type from the internal signature | A file named `photo.jpg` that is really an EXE in disguise |
+| Double extension | The classic `invoice.pdf.exe` trick |
+| Entropy | Tightly packed/encrypted content that may hide a payload |
+| Suspicious words | System commands, URLs and download tools hidden inside the file |
 
-## التشغيل
+## Usage
 
-تحتاج Python 3 فقط — من دون أي مكتبات خارجية.
+You only need Python 3 — no external libraries.
 
 ```bash
 python3 file_analyzer.py /path/to/suspicious-file
 ```
 
-## مثال على الحكم
+## Example verdicts
 
-- 🔴 **خطر محتمل:** لا تفتحه — افحص بصمته أولاً أو احذفه
-- 🟡 **يحتاج حذراً:** تحقق من المصدر ومن VirusTotal قبل الفتح
-- 🟢 **لا علامات ظاهرة:** الفحص الأولي نظيف، لكنه ليس ضماناً مطلقاً
+- **RED — Likely dangerous:** do not open it — check its hash first, or delete it
+- **YELLOW — Needs caution:** verify the source and VirusTotal before opening
+- **GREEN — No visible signs:** the first check is clean, but it is not an absolute guarantee
 
-## قواعد ذهبية مع أي ملف غريب
+## Golden rules for any strange file
 
-1. لا تشغّل ملفاً تنفيذياً وصل إليك من مصدر لا تثق به — مهما كان اسمه مغرياً
-2. الامتداد الظاهر يكذب كثيراً؛ النوع الحقيقي يُعرف من داخل الملف
-3. بصمة SHA-256 هي «اسم الملف الحقيقي» — ابحث بها قبل أي قرار
-4. شكّك في الملفات المضغوطة بكلمة سر وصلتك في نفس الرسالة — أسلوب شائع لتخطي الفحص
+1. Never run an executable that arrived from a source you do not trust — no matter how tempting its name
+2. The visible extension lies often; the real type is known from inside the file
+3. The SHA-256 hash is the file's "real name" — search it before any decision
+4. Be suspicious of password-protected archives sent in the same message — a common trick to bypass scanning
 
-## تنبيه
+## Disclaimer
 
-أداة تعليمية دفاعية للتحليل الأولي، وليست بديلاً عن برنامج حماية محدّث.
-الأداة لا تنفّذ الملف ولا تعدّله — تقرأه فقط.
+An educational, defensive tool for first-pass analysis — not a replacement for an up-to-date antivirus.
+The tool never executes or modifies the file — it only reads it.
 
-## الرخصة
+## License
 
-MIT — استخدمها وعدّلها وانشرها بحرية مع ذكر المصدر.
+MIT — use it, modify it and share it freely with attribution.

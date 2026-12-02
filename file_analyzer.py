@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """
-Suspicious File Analyzer — محلل الملفات المشبوهة
-أداة تحليل دفاعي (Static Analysis): تفحص الملف من دون تشغيله إطلاقاً.
+Suspicious File Analyzer
+A defensive static-analysis tool: it inspects a file WITHOUT ever running it.
 
-ماذا تفعل؟
-  - تحسب بصمات الملف (SHA-256 / MD5) لمقارنتها بقواعد الفيروسات
-  - تكشف نوع الملف الحقيقي من توقيعه الداخلي وتقارنه بامتداده
-    (ملف اسمه photo.jpg وهو في الحقيقة برنامج تنفيذي = علامة خطر كلاسيكية)
-  - تقيس العشوائية (Entropy): المحتوى المشفر/المضغوط بإحكام قد يخفي حمولة
-  - تبحث عن كلمات مريبة داخل الملف (أوامر نظام، روابط، أدوات تحميل...)
-  - تطلع حكماً أولياً: نظيف ظاهرياً / يحتاج حذراً / خطر محتمل
+What it does:
+  - Computes file hashes (SHA-256 / MD5) to compare against malware databases
+  - Detects the file's real type from its internal signature and compares it
+    with its extension (a file named photo.jpg that is really an executable
+    is a classic danger sign)
+  - Measures entropy: tightly packed/encrypted content can hide a payload
+  - Searches for suspicious words inside the file (system commands, URLs,
+    download tools...)
+  - Gives a first verdict: looks clean / needs caution / likely dangerous
 
-الاستخدام:
-  python3 file_analyzer.py <مسار-الملف>
+Usage:
+  python3 file_analyzer.py <path-to-file>
 """
 import hashlib
 import math
@@ -21,18 +23,18 @@ import re
 import sys
 from collections import Counter
 
-# توقيعات الأنواع الشائعة: (البايتات الأولى, الاسم, الامتدادات المتوقعة)
+# Common file signatures: (leading bytes, name, expected extensions)
 SIGNATURES = [
-    (b"MZ", "برنامج تنفيذي Windows (EXE/DLL)", {".exe", ".dll", ".scr", ".com"}),
-    (b"\x7fELF", "برنامج تنفيذي Linux (ELF)", {""}),
-    (b"%PDF", "مستند PDF", {".pdf"}),
-    (b"PK\x03\x04", "أرشيف ZIP (أو APK/JAR/Office جديد)", {".zip", ".apk", ".jar", ".docx", ".xlsx", ".pptx"}),
-    (b"\xff\xd8\xff", "صورة JPEG", {".jpg", ".jpeg"}),
-    (b"\x89PNG", "صورة PNG", {".png"}),
-    (b"GIF8", "صورة GIF", {".gif"}),
-    (b"\xd0\xcf\x11\xe0", "مستند Office قديم (قد يحتوي ماكرو)", {".doc", ".xls", ".ppt", ".msi"}),
-    (b"Rar!", "أرشيف RAR", {".rar"}),
-    (b"\x1f\x8b", "أرشيف GZIP", {".gz", ".tgz"}),
+    (b"MZ", "Windows executable (EXE/DLL)", {".exe", ".dll", ".scr", ".com"}),
+    (b"\x7fELF", "Linux executable (ELF)", {""}),
+    (b"%PDF", "PDF document", {".pdf"}),
+    (b"PK\x03\x04", "ZIP archive (or APK/JAR/new Office)", {".zip", ".apk", ".jar", ".docx", ".xlsx", ".pptx"}),
+    (b"\xff\xd8\xff", "JPEG image", {".jpg", ".jpeg"}),
+    (b"\x89PNG", "PNG image", {".png"}),
+    (b"GIF8", "GIF image", {".gif"}),
+    (b"\xd0\xcf\x11\xe0", "Old Office document (may contain macros)", {".doc", ".xls", ".ppt", ".msi"}),
+    (b"Rar!", "RAR archive", {".rar"}),
+    (b"\x1f\x8b", "GZIP archive", {".gz", ".tgz"}),
 ]
 
 SUSPICIOUS_WORDS = [
@@ -43,7 +45,7 @@ SUSPICIOUS_WORDS = [
 ]
 
 EXECUTABLE_EXTS = {".exe", ".dll", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jar", ".msi", ".apk"}
-# خدعة الامتداد المزدوج: ملف يبدو مستنداً وهو تنفيذي
+# Double-extension trick: looks like a document, is actually executable
 DOUBLE_EXT_RE = re.compile(r"\.(pdf|jpg|jpeg|png|doc|docx|txt|xls|xlsx)\.(exe|scr|bat|cmd|ps1|vbs|js)$", re.I)
 
 
@@ -71,7 +73,7 @@ def detect_type(path: str):
     for sig, name, exts in SIGNATURES:
         if head.startswith(sig):
             return name, exts
-    return "غير معروف من التوقيع", None
+    return "Unknown from signature", None
 
 
 def extract_suspicious(path: str, limit_bytes: int = 5 * 1024 * 1024):
@@ -84,7 +86,7 @@ def extract_suspicious(path: str, limit_bytes: int = 5 * 1024 * 1024):
 
 def analyze(path: str) -> None:
     if not os.path.isfile(path):
-        print(f"الملف غير موجود: {path}")
+        print(f"File not found: {path}")
         sys.exit(1)
 
     name = os.path.basename(path)
@@ -94,62 +96,62 @@ def analyze(path: str) -> None:
     notes = []
 
     print("=" * 60)
-    print(f"فحص: {name}")
+    print(f"Analyzing: {name}")
     print("=" * 60)
-    print(f"الحجم: {size:,} بايت ({size/1024:.1f} كيلوبايت)")
+    print(f"Size: {size:,} bytes ({size/1024:.1f} KB)")
 
     sha256, md5 = file_hashes(path)
     print(f"SHA-256: {sha256}")
     print(f"MD5:     {md5}")
-    print("↑ ابحث ببصمة SHA-256 في virustotal.com لترى رأي عشرات برامج الحماية فيه.")
+    print("-> Search the SHA-256 hash on virustotal.com to see what dozens of antivirus engines say about it.")
 
     real_type, expected_exts = detect_type(path)
-    print(f"\nالنوع الحقيقي (من التوقيع الداخلي): {real_type}")
-    print(f"الامتداد الظاهر: {ext or '(بدون امتداد)'}")
+    print(f"\nReal type (from internal signature): {real_type}")
+    print(f"Visible extension: {ext or '(none)'}")
 
-    # 1) خدعة الامتداد المزدوج
+    # 1) Double-extension trick
     if DOUBLE_EXT_RE.search(name):
         risk += 50
-        notes.append("🔴 امتداد مزدوج! (مثل file.pdf.exe) — خدعة كلاسيكية لإخفاء برنامج تنفيذي في صورة مستند.")
+        notes.append("RED: Double extension! (e.g. file.pdf.exe) - a classic trick to hide an executable as a document.")
 
-    # 2) اختلاف النوع الحقيقي عن الامتداد
+    # 2) Real type does not match the extension
     if expected_exts is not None and ext not in expected_exts:
         risk += 40
-        notes.append(f"🔴 النوع الحقيقي «{real_type}» لا يطابق الامتداد الظاهر «{ext}» — الملف متنكر في هيئة أخرى!")
+        notes.append(f"RED: Real type '{real_type}' does not match the visible extension '{ext}' - the file is disguised as something else!")
 
-    # 3) ملف تنفيذي أصلاً
+    # 3) Executable by nature
     if ext in EXECUTABLE_EXTS:
         risk += 20
-        notes.append("🟡 الملف تنفيذي/سكربت بطبيعته — لا تشغّله إلا إذا كنت واثقاً تماماً من مصدره.")
+        notes.append("YELLOW: This is an executable/script file by nature - only run it if you fully trust its source.")
 
-    # 4) العشوائية العالية
+    # 4) High entropy
     found, sample = extract_suspicious(path)
     ent = shannon_entropy(sample)
-    print(f"العشوائية (Entropy): {ent:.2f} من 8")
+    print(f"Entropy: {ent:.2f} out of 8")
     if ent > 7.2:
         risk += 15
-        notes.append("🟡 عشوائية عالية جداً — المحتوى مضغوط/مشفر بإحكام، وهو أسلوب شائع لإخفاء حمولات خبيثة (وقد يكون طبيعياً في الصور والفيديو).")
+        notes.append("YELLOW: Very high entropy - the content is tightly packed/encrypted, a common way to hide malicious payloads (it can also be normal for images and video).")
 
-    # 5) كلمات مريبة
+    # 5) Suspicious words
     if found:
         risk += min(30, 5 * len(found))
-        notes.append(f"🟡 كلمات مريبة داخل الملف: {', '.join(found[:10])}")
-        print(f"كلمات مريبة وُجدت: {', '.join(found)}")
+        notes.append(f"YELLOW: Suspicious words inside the file: {', '.join(found[:10])}")
+        print(f"Suspicious words found: {', '.join(found)}")
     else:
-        print("كلمات مريبة: لم يُعثر على شيء من القائمة المعروفة.")
+        print("Suspicious words: none of the known list was found.")
 
-    print("\n--- الحكم الأولي ---")
+    print("\n--- First verdict ---")
     if notes:
         for n in notes:
             print(f"  {n}")
     if risk >= 50:
-        verdict = "🔴 خطر محتمل — لا تفتح هذا الملف ولا تشغّله. افحص بصمته في VirusTotal أولاً، واحذفه إن لم تكن متأكداً من مصدره."
+        verdict = "RED: Likely dangerous - do NOT open or run this file. Check its hash on VirusTotal first, and delete it if you are not sure of its source."
     elif risk >= 20:
-        verdict = "🟡 يحتاج حذراً — تحقق من المصدر وافحص البصمة في VirusTotal قبل أي فتح."
+        verdict = "YELLOW: Needs caution - verify the source and check the hash on VirusTotal before opening."
     else:
-        verdict = "🟢 لا توجد علامات خطر ظاهرة في هذا الفحص الأولي — لكن هذا ليس ضماناً مطلقاً؛ الفحص الساكن لا يرى كل شيء."
+        verdict = "GREEN: No visible danger signs in this first check - but this is not an absolute guarantee; static analysis cannot see everything."
     print(f"\n{verdict}")
-    print("\nتذكير: هذه الأداة لا تشغّل الملف أبداً — التحليل ساكن وآمن. الحكم نهائياً يكون لبرنامج حماية محدّث ولفحص VirusTotal.")
+    print("\nReminder: this tool never runs the file - the analysis is static and safe. The final word belongs to an up-to-date antivirus and a VirusTotal scan.")
 
 
 if __name__ == "__main__":
