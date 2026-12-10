@@ -30,6 +30,14 @@ python3 file_analyzer.py /path/to/suspicious-file
 - **YELLOW — Needs caution:** verify the source and VirusTotal before opening
 - **GREEN — No visible signs:** the first check is clean, but it is not an absolute guarantee
 
+## Testing
+
+```bash
+python3 -m unittest -v
+```
+
+The tests cover a plain clean file, a disguised executable, a double-extension file, and a genuine Linux ELF file (which must **not** be flagged as disguised).
+
 ## Golden rules for any strange file
 
 1. Never run an executable that arrived from a source you do not trust — no matter how tempting its name
