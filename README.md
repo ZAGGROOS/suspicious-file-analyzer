@@ -13,6 +13,8 @@ A defensive **static analysis** tool: it examines any suspicious file **without 
 | SHA-256 / MD5 hashes | Match the file against known files — search the hash on VirusTotal |
 | Real type from the internal signature | A file named `photo.jpg` that is really an EXE in disguise |
 | Double extension | The classic `invoice.pdf.exe` trick |
+| Filename tricks | Hidden direction-control (RTLO) characters that fake the visible extension, spaces pushing the real extension out of view, trailing space/dot |
+| Disguised scripts | Script content (shebang / PHP) hiding behind a document or image name |
 | Entropy | Tightly packed/encrypted content that may hide a payload |
 | Suspicious words | System commands, URLs and download tools hidden inside the file |
 
@@ -22,6 +24,10 @@ You only need Python 3 — no external libraries.
 
 ```bash
 python3 file_analyzer.py /path/to/suspicious-file
+
+# Summarize a server/auth log: failed logins, 5xx errors, top IPs,
+# and a flag when one IP looks like a brute-force source
+python3 file_analyzer.py --log /var/log/auth.log
 ```
 
 ## Example verdicts

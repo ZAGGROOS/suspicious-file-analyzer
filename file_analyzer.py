@@ -15,6 +15,7 @@ What it does:
 
 Usage:
   python3 file_analyzer.py <path-to-file>
+  python3 file_analyzer.py --log <path-to-log-file>   # summarize a server/auth log
 """
 import hashlib
 import math
@@ -45,6 +46,38 @@ SUSPICIOUS_WORDS = [
 ]
 
 EXECUTABLE_EXTS = {".exe", ".dll", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jar", ".msi", ".apk"}
+SCRIPT_EXTS = {".sh", ".py", ".pl", ".rb", ".php", ".ps1", ".bat", ".cmd", ".vbs", ".js"}
+DOC_IMAGE_EXTS = {".pdf", ".jpg", ".jpeg", ".png", ".gif", ".doc", ".docx", ".txt", ".xls", ".xlsx"}
+# Unicode bidi controls: the classic RTLO trick makes "invoice[RTLO]fdp.exe"
+# display as "invoiceexe.pdf" — the real extension is hidden in plain sight.
+BIDI_CONTROLS = {"\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+                 "\u2066", "\u2067", "\u2068", "\u2069"}
+
+
+def filename_tricks(name: str):
+    """Detect deceptive filename tricks; returns a list of (risk, note)."""
+    found = []
+    if any(c in name for c in BIDI_CONTROLS):
+        found.append((50, "RED: The filename contains a hidden direction-control character (RTLO trick) - the visible name/extension is faked. Treat as dangerous."))
+    if re.search(r"\s{2,}\.[a-z0-9]+$", name, re.I):
+        found.append((30, "RED: Many spaces before the extension - a trick to push the real extension out of view."))
+    if name != name.strip() or name.endswith("."):
+        found.append((20, "YELLOW: The filename ends with a space or dot - Windows silently strips these, which can hide the real type."))
+    return found
+
+
+def script_disguise(path: str, ext: str):
+    """Detect script content (shebang / PHP tag) hiding behind a harmless name."""
+    with open(path, "rb") as f:
+        head = f.read(64)
+    is_script = head.startswith(b"#!") or head.lstrip().lower().startswith(b"<?php")
+    if not is_script:
+        return None
+    if ext in DOC_IMAGE_EXTS:
+        return (50, "RED: The content is a script (shebang/PHP) but the name pretends to be a document/image - a disguised script!")
+    if ext not in SCRIPT_EXTS:
+        return (20, "YELLOW: The content is a script (shebang/PHP) without a script extension - only run it if you fully trust its source.")
+    return None
 # Double-extension trick: looks like a document, is actually executable
 DOUBLE_EXT_RE = re.compile(r"\.(pdf|jpg|jpeg|png|doc|docx|txt|xls|xlsx)\.(exe|scr|bat|cmd|ps1|vbs|js)$", re.I)
 
@@ -94,6 +127,17 @@ def analyze_file(path: str) -> dict:
 
     sha256, md5 = file_hashes(path)
     real_type, expected_exts = detect_type(path)
+
+    # 0) Deceptive filename tricks (RTLO, hidden extension, trailing space/dot)
+    for points, note in filename_tricks(name):
+        risk += points
+        notes.append(note)
+
+    # 0b) Script content disguised behind a harmless name
+    disguise = script_disguise(path, ext)
+    if disguise:
+        risk += disguise[0]
+        notes.append(disguise[1])
 
     # 1) Double-extension trick
     if DOUBLE_EXT_RE.search(name):
@@ -172,8 +216,91 @@ def analyze(path: str) -> None:
     print("\nReminder: this tool never runs the file - the analysis is static and safe. The final word belongs to an up-to-date antivirus and a VirusTotal scan.")
 
 
+IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+STATUS_RE = re.compile(r'"\s([1-5]\d{2})\b')
+AUTH_FAIL_MARKERS = ("failed password", "authentication failure", "failed login",
+                     "invalid user", "login failed", " 401 ", " 403 ")
+
+
+def analyze_log(path: str, max_lines: int = 200_000) -> dict:
+    """Summarize a server/auth log: failed logins, 5xx errors, top IPs.
+
+    Pure logic, separated from printing. Reads at most max_lines lines so a
+    huge log can never hang the tool.
+    """
+    total = 0
+    auth_failures = 0
+    server_errors = 0
+    ip_counts = Counter()
+    fail_ip_counts = Counter()
+    truncated = False
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            total += 1
+            if total > max_lines:
+                truncated = True
+                break
+            low = line.lower()
+            ips = IP_RE.findall(line)
+            for ip in ips:
+                ip_counts[ip] += 1
+            if any(m in low for m in AUTH_FAIL_MARKERS):
+                auth_failures += 1
+                for ip in ips:
+                    fail_ip_counts[ip] += 1
+            m = STATUS_RE.search(line)
+            if m and m.group(1).startswith("5"):
+                server_errors += 1
+    flags = []
+    for ip, count in fail_ip_counts.most_common(3):
+        if count >= 20:
+            flags.append(f"{ip} caused {count} failed logins - possible brute-force / credential-stuffing source.")
+    if server_errors >= 50:
+        flags.append(f"{server_errors} server errors (5xx) - the service may be failing or under attack; check what changed.")
+    return {
+        "total_lines": min(total, max_lines),
+        "truncated": truncated,
+        "auth_failures": auth_failures,
+        "server_errors": server_errors,
+        "top_ips": ip_counts.most_common(5),
+        "top_fail_ips": fail_ip_counts.most_common(5),
+        "flags": flags,
+    }
+
+
+def analyze_log_cli(path: str) -> None:
+    if not os.path.isfile(path):
+        print(f"File not found: {path}")
+        sys.exit(1)
+    r = analyze_log(path)
+    print("=" * 60)
+    print(f"Log summary: {os.path.basename(path)}")
+    print("=" * 60)
+    print(f"Lines analyzed: {r['total_lines']:,}" + (" (truncated - log is larger)" if r["truncated"] else ""))
+    print(f"Failed logins / auth failures: {r['auth_failures']:,}")
+    print(f"Server errors (5xx): {r['server_errors']:,}")
+    if r["top_ips"]:
+        print("\nMost frequent IPs:")
+        for ip, count in r["top_ips"]:
+            print(f"  {ip}: {count:,}")
+    if r["top_fail_ips"]:
+        print("\nIPs behind failed logins:")
+        for ip, count in r["top_fail_ips"]:
+            print(f"  {ip}: {count:,}")
+    if r["flags"]:
+        print("\n--- Flags ---")
+        for flag in r["flags"]:
+            print(f"  YELLOW: {flag}")
+    else:
+        print("\nNo brute-force or error-storm patterns stood out in this summary.")
+    print("\nReminder: a summary is a first look, not a full investigation - read the flagged lines in context before acting.")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 3 and sys.argv[1] == "--log":
+        analyze_log_cli(sys.argv[2])
+    elif len(sys.argv) == 2:
+        analyze(sys.argv[1])
+    else:
         print(__doc__)
         sys.exit(1)
-    analyze(sys.argv[1])
